@@ -1,0 +1,126 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo Tes Render</title><style>body{margin:0;background:#87ceeb}canvas{width:100%;display:block}</style></head>
+<body><canvas id="c" width="1080" height="1920"></canvas><script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d',{alpha:false});
+function draw(i,total){
+  const t=i/total,W=1080,H=1920;
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7ec8e3');g.addColorStop(.6,'#cfe8c9');g.addColorStop(1,'#5a8f4f');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#4a7a43';ctx.beginPath();ctx.moveTo(0,1300);ctx.lineTo(400,700);ctx.lineTo(800,1300);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#3d6b38';ctx.beginPath();ctx.moveTo(350,1350);ctx.lineTo(750,800);ctx.lineTo(1080,1350);ctx.closePath();ctx.fill();
+  const x=140+t*800,y=1450+Math.sin(i/6)*14;
+  ctx.strokeStyle='#111';ctx.lineWidth=16;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-40,y+190);ctx.moveTo(x,y);ctx.lineTo(x+55,y+185);ctx.stroke();
+  ctx.fillStyle='#1f7a8c';ctx.strokeStyle='#111';ctx.lineWidth=10;
+  ctx.beginPath();ctx.roundRect(x-62,y-190,124,205,36);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x-40,y-150);ctx.lineTo(x-120,y-40+Math.sin(i/5)*30);ctx.moveTo(x+40,y-150);ctx.lineTo(x+125,y-60-Math.sin(i/5)*30);
+  ctx.strokeStyle='#111';ctx.lineWidth=15;ctx.stroke();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(x,y-300,105,0,7);ctx.fill();ctx.lineWidth=11;ctx.stroke();
+  ctx.fillStyle='#111';ctx.beginPath();ctx.arc(x-36,y-315,11,0,7);ctx.arc(x+36,y-315,11,0,7);ctx.fill();
+  ctx.beginPath();ctx.arc(x,y-272,34,.15*Math.PI,.85*Math.PI);ctx.lineWidth=9;ctx.stroke();
+  ctx.fillStyle='#111';ctx.beginPath();ctx.roundRect(x-78,y-428,156,58,26);ctx.fill();
+  ctx.fillStyle='#fff';ctx.font='bold 64px system-ui';ctx.textAlign='center';
+  ctx.strokeStyle='#111';ctx.lineWidth=12;ctx.strokeText('TES RENDER HP → VPS',W/2,240);ctx.fillText('TES RENDER HP → VPS',W/2,240);
+  ctx.font='bold 48px system-ui';ctx.strokeText('frame '+(i+1)+'/'+total,W/2,330);ctx.fillText('frame '+(i+1)+'/'+total,W/2,330);
+}
+draw(0,150);
+/* ---------- muxer MP4 minimal (video saja, fast-start) ---------- */
+function u8(){ var a=[]; for(var i=0;i<arguments.length;i++) a.push(arguments[i]&255); return new Uint8Array(a); }
+function u16(n){ return u8(n>>8,n); }
+function u32(n){ return u8(n>>>24,n>>>16,n>>>8,n); }
+function str(s){ var a=new Uint8Array(s.length); for(var i=0;i<s.length;i++) a[i]=s.charCodeAt(i); return a; }
+function cat(parts){
+  var len=0,i; for(i=0;i<parts.length;i++) len+=parts[i].length;
+  var out=new Uint8Array(len), off=0;
+  for(i=0;i<parts.length;i++){ out.set(parts[i],off); off+=parts[i].length; }
+  return out;
+}
+function box(type){ var parts=[u32(0),str(type)]; var payload=[];
+  for(var i=1;i<arguments.length;i++) payload.push(arguments[i]);
+  var body=cat(payload); parts[0]=u32(8+body.length); parts.push(body); return cat(parts); }
+function fullBox(type,version,flags){ var parts=[u8(version,(flags>>16)&255,(flags>>8)&255,flags&255)];
+  for(var i=3;i<arguments.length;i++) parts.push(arguments[i]);
+  return box.apply(null,[type].concat(parts)); }
+var MATRIX = cat([u32(0x00010000),u32(0),u32(0),u32(0),u32(0x00010000),u32(0),u32(0),u32(0),u32(0x40000000)]);
+
+function buildMp4(chunks, avcC, width, height, fps){
+  var timescale = fps*1000, frameDur = 1000;
+  var durUnits = chunks.length*frameDur, durMs = Math.round(chunks.length/fps*1000);
+  var ftyp = box("ftyp", str("isom"), u32(512), str("isom"), str("iso2"), str("avc1"), str("mp41"));
+  function moov(mdatOffset){
+    var mvhd = fullBox("mvhd",0,0, u32(0),u32(0),u32(1000),u32(durMs),u32(0x00010000),u16(0x0100),u16(0),
+      u32(0),u32(0),MATRIX, u32(0),u32(0),u32(0),u32(0),u32(0),u32(0), u32(2));
+    var tkhd = fullBox("tkhd",0,3, u32(0),u32(0),u32(1),u32(0),u32(durMs), u32(0),u32(0),
+      u16(0),u16(0),u16(0),u16(0),MATRIX, u32(width*65536),u32(height*65536));
+    var mdhd = fullBox("mdhd",0,0, u32(0),u32(0),u32(timescale),u32(durUnits),u16(0x55c4),u16(0));
+    var hdlr = fullBox("hdlr",0,0, u32(0),str("vide"),u32(0),u32(0),u32(0),str("VideoHandler\0"));
+    var vmhd = fullBox("vmhd",0,1, u16(0),u16(0),u16(0),u16(0));
+    var dinf = box("dinf", box("dref", fullBox("url ",0,1)) );
+    /* dref adalah full box: perbaiki */
+    dinf = box("dinf", fullBox("dref",0,0, u32(1), fullBox("url ",0,1)));
+    var avc1 = box("avc1",
+      u8(0,0,0,0,0,0), u16(1), u16(0),u16(0), u32(0),u32(0),u32(0),
+      u16(width),u16(height), u32(0x00480000),u32(0x00480000), u32(0), u16(1),
+      new Uint8Array(32), u16(0x0018), u16(0xffff),
+      box("avcC", avcC));
+    var stsd = fullBox("stsd",0,0, u32(1), avc1);
+    var stts = fullBox("stts",0,0, u32(1), u32(chunks.length), u32(frameDur));
+    var keys = [];
+    chunks.forEach(function(c,i){ if(c.key) keys.push(i+1); });
+    var stssParts = [u32(keys.length)];
+    keys.forEach(function(k){ stssParts.push(u32(k)); });
+    var stss = (keys.length && keys.length<chunks.length)
+      ? fullBox.apply(null,["stss",0,0].concat(stssParts)) : new Uint8Array(0);
+    var stsc = fullBox("stsc",0,0, u32(1), u32(1), u32(chunks.length), u32(1));
+    var stszParts = [u32(0), u32(chunks.length)];
+    chunks.forEach(function(c){ stszParts.push(u32(c.data.length)); });
+    var stsz = fullBox.apply(null,["stsz",0,0].concat(stszParts));
+    var stco = fullBox("stco",0,0, u32(1), u32(mdatOffset));
+    var stbl = box("stbl", stsd, stts, stss, stsc, stsz, stco);
+    var minf = box("minf", vmhd, dinf, stbl);
+    var mdia = box("mdia", mdhd, hdlr, minf);
+    var trak = box("trak", tkhd, mdia);
+    return box("moov", mvhd, trak);
+  }
+  var moovProbe = moov(0);
+  var mdatOffset = ftyp.length + moovProbe.length + 8;
+  var moovFinal = moov(mdatOffset);
+  var mdatSize = 8; chunks.forEach(function(c){ mdatSize += c.data.length; });
+  var parts = [ftyp, moovFinal, u32(mdatSize), str("mdat")];
+  chunks.forEach(function(c){ parts.push(c.data); });
+  return new Blob(parts, { type:"video/mp4" });
+}
+window.__render=async function(onProgress){
+  if(!('VideoEncoder' in window))throw new Error('WebCodecs tidak ada, pakai Chrome Android terbaru');
+  const W=1080,H=1920,fps=30,total=150;
+  let cfg=null;
+  for(const codec of ['avc1.64002a','avc1.640028','avc1.42E01E']){
+    const c={codec,width:W,height:H,bitrate:12000000,framerate:fps,hardwareAcceleration:'prefer-hardware',avc:{format:'avc'}};
+    const s=await VideoEncoder.isConfigSupported(c);
+    if(s.supported){cfg=s.config;break;}
+  }
+  if(!cfg)throw new Error('encoder H.264 1080x1920 tidak didukung HP ini');
+  const chunks=[];let avcC=null,encErr=null;
+  const enc=new VideoEncoder({output:(chunk,meta)=>{
+    if(meta&&meta.decoderConfig&&meta.decoderConfig.description&&!avcC){const d=meta.decoderConfig.description;avcC=d instanceof ArrayBuffer?new Uint8Array(d):new Uint8Array(d.buffer,d.byteOffset,d.byteLength);}
+    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+    chunks.push({data,key:chunk.type==='key',ts:chunk.timestamp});
+  },error:e=>{encErr=e;}});
+  enc.configure(cfg);
+  for(let i=0;i<total;i++){
+    if(encErr)throw encErr;
+    draw(i,total);
+    const f=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});
+    enc.encode(f,{keyFrame:i%60===0});f.close();
+    while(enc.encodeQueueSize>4)await new Promise(r=>setTimeout(r,4));
+    if(onProgress&&i%5===0)onProgress(i/total);
+    if(i%5===0)await new Promise(r=>requestAnimationFrame(r));
+  }
+  await enc.flush();enc.close();
+  if(encErr)throw encErr;
+  if(!avcC)throw new Error('avcC kosong, MP4 tidak bisa dirakit');
+  chunks.sort((a,b)=>a.ts-b.ts);
+  if(onProgress)onProgress(1);
+  return buildMp4(chunks,avcC,W,H,fps);
+};
+</script></body></html>
