@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Render di HP</title><style>
+body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:20px}
+h1{font-size:22px}.job{background:#1d1d22;border-radius:14px;padding:16px;margin:14px 0}
+button{background:#e91e63;color:#fff;border:0;border-radius:12px;padding:16px 22px;font-size:18px;font-weight:700;width:100%}
+button:disabled{background:#555}.bar{height:10px;background:#333;border-radius:6px;overflow:hidden;margin:12px 0}
+.bar i{display:block;height:100%;width:0;background:#4caf50;transition:width .2s}
+#log{white-space:pre-wrap;font-size:14px;color:#bbb}iframe{width:180px;height:320px;border:0;border-radius:10px;background:#000}
+.ok{color:#7ee787;font-weight:700}.err{color:#ff7b72}
+</style></head><body>
+<h1>🎬 Render di HP, hasil ke VPS</h1>
+<p>Pilih job, klik Render. HP yang menggambar + encode, sesudah selesai file otomatis terkirim ke VPS. Jangan kunci layar selama render.</p>
+<div id="jobs">Memuat job…</div><div id="log"></div>
+<script>
+const logEl=document.getElementById('log');
+function log(m){logEl.textContent+=m+"\n";}
+async function main(){
+  const jobs=await(await fetch('/api/jobs')).json();
+  const box=document.getElementById('jobs');box.innerHTML='';
+  if(!jobs.length)box.textContent='Belum ada job di VPS.';
+  for(const job of jobs){
+    const d=document.createElement('div');d.className='job';
+    d.innerHTML=`<h3>${job.title}</h3><p>${job.desc||''}</p><div class="bar"><i></i></div><button>▶ Render ${job.title}</button>`;
+    const btn=d.querySelector('button'),bar=d.querySelector('.bar i');
+    btn.onclick=async()=>{
+      btn.disabled=true;bar.style.width='0';log('Job '+job.id+': memuat scene…');
+      const fr=document.createElement('iframe');fr.src='/jobs/'+job.id+'/index.html';d.appendChild(fr);
+      try{
+        await new Promise((ok,no)=>{fr.onload=ok;fr.onerror=no;setTimeout(()=>no(new Error('scene lama dimuat')),30000);});
+        const w=fr.contentWindow;
+        if(typeof w.__render!=='function')throw new Error('scene tidak punya window.__render()');
+        log('Render mulai di HP…');
+        const blob=await w.__render(p=>{bar.style.width=Math.round(p*100)+'%';btn.textContent='Render '+Math.round(p*100)+'%';});
+        log('Encode selesai '+(blob.size/1048576).toFixed(1)+' MB, kirim ke VPS…');
+        btn.textContent='Mengirim ke VPS…';
+        const r=await fetch('/upload?job='+encodeURIComponent(job.id),{method:'POST',headers:{'Content-Type':'video/mp4'},body:blob});
+        const info=await r.json();
+        if(!r.ok)throw new Error(info.error||('upload HTTP '+r.status));
+        bar.style.width='100%';btn.textContent='✓ Terkirim ke VPS';
+        log('✓ VPS menerima '+info.file+' ('+(info.size/1048576).toFixed(1)+' MB), ffprobe '+(info.probeOk?'OK':'GAGAL'));
+      }catch(e){btn.disabled=false;btn.textContent='▶ Coba lagi';log('✗ '+e.message);}
+    };
+    box.appendChild(d);
+  }
+}
+main().catch(e=>log('✗ '+e.message));
+</script></body></html>
